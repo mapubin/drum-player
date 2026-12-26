@@ -57,6 +57,8 @@ button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .three button { padding: 8px 2px; }
+#sort { margin: 0 0 12px; }
+#sort button { font-size: 15px; }
 .nudge { display: grid; grid-template-columns: 1fr 1fr 1.4fr 1fr 1fr; gap: 6px; margin-top: 8px; align-items: center; text-align: center; }
 .nudge button { padding: 8px 2px; }
 /* 曲が増えても下の設定が遠くならないように、一覧の中だけで縦に動かす */
@@ -99,6 +101,9 @@ summary { cursor: pointer; padding: 10px 0; }
   <section aria-label="設定と曲">
     <div class="panel">
       <h2 id="songsh">曲</h2>
+      <div class="three" id="sort" role="group" aria-label="並べ順" hidden>
+        <button data-o="added">入れた順</button><button data-o="slow">BPM 遅い順</button><button data-o="fast">BPM 速い順</button>
+      </div>
       <ul id="songs"></ul>
       <div id="install" hidden>
         <strong>先に、ホーム画面にアイコンを置いてください</strong>
@@ -471,15 +476,28 @@ function setLevel(k, v) {
 }
 
 // 一覧の BPM も「テンポ×2 / ÷2」を押したあとの値にする（上の大きな BPM と揃える）
-function listBpm(r) {
+function rowBpm(r) {
   let tempo = r.tempo || 1;
   try { tempo = JSON.parse(store.get("dp:s:" + r.id) || "{}").tempo || tempo; } catch { }
-  return r.bpm ? `BPM ${+(r.bpm * tempo).toFixed(1)}` : "";
+  return (r.bpm || 0) * tempo;
+}
+const listBpm = r => rowBpm(r) ? `BPM ${+rowBpm(r).toFixed(1)}` : "";
+// 並べ順。一覧に出ている BPM で並べる。BPM がわからない曲はいつも下、同じ BPM なら入れた順のまま
+let ORDER = store.get("dp:sort");
+if (!["slow", "fast"].includes(ORDER)) ORDER = "added";
+function inOrder(rows) {
+  if (ORDER === "added") return rows;
+  return rows.sort((a, b) => {
+    const x = rowBpm(a), y = rowBpm(b);
+    return !x || !y ? !x - !y : ORDER === "slow" ? x - y : y - x;
+  });
 }
 let asking = null;
 async function drawSongs() {
-  let rows = await listSongs();
+  let rows = inOrder(await listSongs());
   $("#songsh").textContent = rows.length ? `曲（${rows.length} 曲）` : "曲";
+  $("#sort").hidden = rows.length < 2;
+  $$("#sort button").forEach(b => b.setAttribute("aria-pressed", b.dataset.o === ORDER));
   if (!rows.length) rows = [{ id: DEMO, name: "おためしの曲", bpm: 96 }];
   const top = $("#songs").scrollTop;
   $("#songs").replaceChildren(...rows.map(r => {
@@ -548,6 +566,10 @@ $("#half").addEventListener("click", () => { S.half = !S.half; changed(true); })
 $("#x2").addEventListener("click", () => { S.tempo = S.tempo === 2 ? 1 : 2; changed(true); drawSongs(); });
 $("#d2").addEventListener("click", () => { S.tempo = S.tempo === .5 ? 1 : .5; changed(true); drawSongs(); });
 $$("[data-n]").forEach(b => b.addEventListener("click", () => { S.offset = clamp(S.offset + +b.dataset.n, -150, 150); changed(true); }));
+$$("#sort button").forEach(b => b.addEventListener("click", async () => {
+  ORDER = b.dataset.o; store.set("dp:sort", ORDER);
+  await drawSongs(); $("#songs").scrollTop = 0;
+}));
 $("#play").addEventListener("click", () => playing ? pause() : play());
 $("#head").addEventListener("click", () => seek(0));
 $("#back").addEventListener("click", () => song && seek(position() - 5));
