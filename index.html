@@ -128,6 +128,7 @@ summary { cursor: pointer; padding: 10px 0; }
       <h2>クリック</h2>
       <button id="clickon" style="width:100%">クリックを鳴らす</button>
       <div class="two" id="sounds"></div>
+      <p class="soft" style="margin-top:8px">オン・オフ、音量、音色は、どの曲でも共通です。下の調整は曲ごとに覚えます。</p>
       <div class="three">
         <button id="half">半拍ずらす</button><button id="x2">テンポ×2</button><button id="d2">テンポ÷2</button>
       </div>
@@ -266,10 +267,10 @@ async function openSong(id) {
     return;
   }
   next.peaks = { song: peaks(next.bufs.song), drums: peaks(next.bufs.drums) };
-  let saved = {};
-  try { saved = JSON.parse(store.get("dp:s:" + id) || "{}"); } catch { }
-  S = { ...DEFAULTS, ...next.settings, ...saved };
+  const read = k => { try { return JSON.parse(store.get(k) || "{}"); } catch { return {}; } };
+  S = { ...DEFAULTS, ...next.settings, ...read("dp:s:" + id), ...read("dp:click") };
   if (!SOUNDS[S.sound]) S.sound = "beep";
+  if (id !== DEMO && store.get("dp:click") === null) saveClick();  // まだ決めていなければ、最初に開いた曲の設定を共通にする
   song = next;
   store.set("dp:last", id);
   $("#name").textContent = song.name;
@@ -461,6 +462,8 @@ function drawUI() {
   $("#off").textContent = `${S.offset > 0 ? "+" : ""}${S.offset} ms`;
   $("#bpm").textContent = song && song.bpm ? +(song.bpm * S.tempo).toFixed(1) : "-";
 }
+// クリックのオン・オフ、音量、音色は、どの曲でも共通（dp:click）。ほかの設定は曲ごと（dp:s:曲）
+function saveClick() { store.set("dp:click", JSON.stringify({ click: S.click, clickOn: S.clickOn, sound: S.sound })); }
 function changed(beat) {
   if (!song) return;
   store.set("dp:s:" + song.id, JSON.stringify(S));
@@ -471,7 +474,7 @@ function setLevel(k, v) {
   v = Math.round(v);
   v = v < 3 ? 0 : v > 97 ? 100 : v;
   if (k === "all") { ALL = v; store.set("dp:all", v); }
-  else { S[k] = v; if (k === "click") S.clickOn = v > 0; }
+  else { S[k] = v; if (k === "click") { S.clickOn = v > 0; if (song) saveClick(); } }
   changed(false);
 }
 
@@ -559,9 +562,9 @@ for (const [k] of FADERS) {
   el.querySelector("input").addEventListener("input", e => setLevel(k, +e.target.value));
 }
 $("#sounds").innerHTML = Object.entries(SOUNDS).map(([k, n]) => `<button data-s="${k}">${n}</button>`).join("");
-$$("#sounds button").forEach(b => b.addEventListener("click", () => { S.sound = b.dataset.s; changed(true); }));
+$$("#sounds button").forEach(b => b.addEventListener("click", () => { S.sound = b.dataset.s; if (song) saveClick(); changed(true); }));
 $$("#presets button").forEach(b => b.addEventListener("click", () => { [S.song, S.drums] = b.dataset.p.split(",").map(Number); changed(false); }));
-$("#clickon").addEventListener("click", () => { S.clickOn = !S.clickOn; if (S.clickOn && !S.click) S.click = 50; changed(false); });
+$("#clickon").addEventListener("click", () => { S.clickOn = !S.clickOn; if (S.clickOn && !S.click) S.click = 50; if (song) saveClick(); changed(false); });
 $("#half").addEventListener("click", () => { S.half = !S.half; changed(true); });
 $("#x2").addEventListener("click", () => { S.tempo = S.tempo === 2 ? 1 : 2; changed(true); drawSongs(); });
 $("#d2").addEventListener("click", () => { S.tempo = S.tempo === .5 ? 1 : .5; changed(true); drawSongs(); });
